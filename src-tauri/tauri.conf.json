@@ -1,0 +1,45 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "market-updater-test",
+  "version": "0.1.0",
+  "identifier": "com.lzrz.market-updater-test",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Updater Test",
+        "width": 600,
+        "height": 400
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "nsis"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  },
+  "plugins": {
+    "updater": {
+      "active": true,
+      "endpoints": [
+        "https://github.com/mystic-solis/market-updater-test/releases/latest/download/update.json"
+      ],
+      "dialog": false,
+      "pubkey": "minisign<->W:RWtMTG9YS1NLQlVidFR0VzhZRGpYYmxwWlwpcG1pU0RXS1Nabll5d01BQkFBQUFBQUFBQUFBQUlBQUFBQUpPdWYwcHd5Ty9YdjJrbDk2empWQ05ZU0tyNHdTV2d1R3RRWmk5K241RiszQlJJckZNZGxUWm1CNVorKzVUSzMxZEFyMHlIczg2ZmFBa2kxZ2lmRVNuQ1VMSXNYR29nR1ZDaHIrNHlqS0twWitNNksrUVdyM09obXp0YlIyaVNVYTJXMGpkQVg4cmM9"
+    }
+  }
+}
