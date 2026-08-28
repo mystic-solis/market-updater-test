@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { check } from '@tauri-apps/plugin-updater';
 
-const CURRENT_VERSION = '0.1.0';
+const CURRENT_VERSION = '0.1.4';
 
 function App() {
   const [updateStatus, setUpdateStatus] = useState<string>('idle');
