@@ -33,6 +33,33 @@ jobs:
       - name: Build Tauri app
         run: npm run tauri build -- --target x86_64-pc-windows-msvc
 
+      - name: Find artifacts
+        id: find
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          
+          Write-Host "=== Searching for setup exe ==="
+          Get-ChildItem -Path "src-tauri/target/release/bundle" -Recurse -Filter "*.exe" | ForEach-Object {
+              Write-Host "Found: $($_.FullName)"
+          }
+          
+          Write-Host "`n=== All bundle contents ==="
+          Get-ChildItem -Path "src-tauri/target/release/bundle" -Recurse | ForEach-Object {
+              Write-Host $_.FullName
+          }
+          
+          # Find any exe in bundle
+          $exe = Get-ChildItem -Path "src-tauri/target/release/bundle" -Recurse -Filter "*setup.exe" | Select-Object -First 1
+          
+          if (-not $exe) {
+              Write-Host "`nERROR: No setup exe found!"
+              exit 1
+          }
+          
+          Write-Host "`n=== Found setup exe: $($exe.FullName) ==="
+          "exe-path=$($exe.FullName)" >> $env:GITHUB_OUTPUT
+
       - name: Prepare artifacts
         id: artifacts
         shell: pwsh
@@ -43,19 +70,12 @@ jobs:
           
           $tag = "${{ github.ref_name }}"
           $version = $tag.TrimStart('v')
+          $exePath = "${{ steps.find.outputs.exe-path }}"
           
-          # Find the setup exe
-          $exePath = "src-tauri/target/release/bundle/nsis/market-updater-test_${version}_x64-setup.exe"
-          
-          if (-not (Test-Path $exePath)) {
-              Write-Host "ERROR: Setup exe not found at $exePath"
-              exit 1
-          }
-          
-          Write-Host "Found: $exePath"
+          Write-Host "Processing: $exePath"
           
           # Create zip from exe
-          $zipPath = "src-tauri/target/release/bundle/nsis/market-updater-test_${version}_x64-setup.zip"
+          $zipPath = "$env:TEMP\market-updater-test_${version}_x64-setup.zip"
           Compress-Archive -Path $exePath -DestinationPath $zipPath -Force
           Write-Host "Created zip: $zipPath"
           
@@ -64,6 +84,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path "src-tauri/updater-keys"
           [System.IO.File]::WriteAllText($keyPath, $env:TAURI_PRIVATE_KEY)
           
+          Write-Host "Signing with tauri signer..."
           npx tauri signer sign $zipPath --key $keyPath 2>&1
           
           if ($LASTEXITCODE -ne 0) {
@@ -73,13 +94,14 @@ jobs:
           
           Write-Host "Signed successfully!"
           
-          # Read signature from .sig file
+          # Read signature
           $sigFilePath = "$zipPath.sig"
           if (Test-Path $sigFilePath) {
               $sigContent = Get-Content $sigFilePath -Raw
-              Write-Host "Signature content: $sigContent"
+              Write-Host "Signature read successfully"
           } else {
               Write-Host "No .sig file found!"
+              exit 1
           }
           
           # Create update.json
@@ -94,12 +116,15 @@ jobs:
           } | ConvertTo-Json -Depth 10
           
           $updateJson | Out-File -Encoding utf8 "update.json"
-          Write-Host "update.json content:"
-          Get-Content "update.json"
+          Write-Host "Created update.json"
+          
+          # Copy files to known location
+          Copy-Item $zipPath "market-updater-test_${version}_x64-setup.zip"
+          Copy-Item $exePath "market-updater-test_${version}_x64-setup.exe"
           
           # Set outputs
-          "exe-path=$exePath" >> $env:GITHUB_OUTPUT
-          "zip-path=$zipPath" >> $env:GITHUB_OUTPUT
+          "exe-path=market-updater-test_${version}_x64-setup.exe" >> $env:GITHUB_OUTPUT
+          "zip-path=market-updater-test_${version}_x64-setup.zip" >> $env:GITHUB_OUTPUT
 
       - name: Create Release
         uses: softprops/action-gh-release@v2
