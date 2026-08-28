@@ -31,110 +31,34 @@ jobs:
         run: npm run build
 
       - name: Build Tauri app
-        run: npm run tauri build -- --target x86_64-pc-windows-msvc
-
-      - name: Find artifacts
-        id: find
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          
-          Write-Host "=== Searching for setup exe ==="
-          Get-ChildItem -Path "src-tauri/target/release/bundle" -Recurse -Filter "*.exe" | ForEach-Object {
-              Write-Host "Found: $($_.FullName)"
-          }
-          
-          Write-Host "`n=== All bundle contents ==="
-          Get-ChildItem -Path "src-tauri/target/release/bundle" -Recurse | ForEach-Object {
-              Write-Host $_.FullName
-          }
-          
-          # Find any exe in bundle
-          $exe = Get-ChildItem -Path "src-tauri/target/release/bundle" -Recurse -Filter "*setup.exe" | Select-Object -First 1
-          
-          if (-not $exe) {
-              Write-Host "`nERROR: No setup exe found!"
-              exit 1
-          }
-          
-          Write-Host "`n=== Found setup exe: $($exe.FullName) ==="
-          "exe-path=$($exe.FullName)" >> $env:GITHUB_OUTPUT
-
-      - name: Prepare artifacts
-        id: artifacts
-        shell: pwsh
+        uses: tauri-apps/tauri-action@v0.5.16
+        id: tauri_build
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
-        run: |
-          $ErrorActionPreference = "Stop"
-          
-          $tag = "${{ github.ref_name }}"
-          $version = $tag.TrimStart('v')
-          $exePath = "${{ steps.find.outputs.exe-path }}"
-          
-          Write-Host "Processing: $exePath"
-          
-          # Create zip from exe
-          $zipPath = "$env:TEMP\market-updater-test_${version}_x64-setup.zip"
-          Compress-Archive -Path $exePath -DestinationPath $zipPath -Force
-          Write-Host "Created zip: $zipPath"
-          
-          # Sign the zip file
-          $keyPath = "src-tauri/updater-keys/secretkey.txt"
-          New-Item -ItemType Directory -Force -Path "src-tauri/updater-keys"
-          [System.IO.File]::WriteAllText($keyPath, $env:TAURI_PRIVATE_KEY)
-          
-          Write-Host "Signing with tauri signer..."
-          npx tauri signer sign $zipPath --key $keyPath 2>&1
-          
-          if ($LASTEXITCODE -ne 0) {
-              Write-Host "Signing failed!"
-              exit 1
-          }
-          
-          Write-Host "Signed successfully!"
-          
-          # Read signature
-          $sigFilePath = "$zipPath.sig"
-          if (Test-Path $sigFilePath) {
-              $sigContent = Get-Content $sigFilePath -Raw
-              Write-Host "Signature read successfully"
-          } else {
-              Write-Host "No .sig file found!"
-              exit 1
-          }
-          
-          # Create update.json
-          $updateJson = @{
-              version = $version
-              platforms = @{
-                  "windows-x86_64" = @{
-                      signature = $sigContent.Trim()
-                      url = "https://github.com/${{ github.repository }}/releases/download/$tag/market-updater-test_${version}_x64-setup.zip"
-                  }
-              }
-          } | ConvertTo-Json -Depth 10
-          
-          $updateJson | Out-File -Encoding utf8 "update.json"
-          Write-Host "Created update.json"
-          
-          # Copy files to known location
-          Copy-Item $zipPath "market-updater-test_${version}_x64-setup.zip"
-          Copy-Item $exePath "market-updater-test_${version}_x64-setup.exe"
-          
-          # Set outputs
-          "exe-path=market-updater-test_${version}_x64-setup.exe" >> $env:GITHUB_OUTPUT
-          "zip-path=market-updater-test_${version}_x64-setup.zip" >> $env:GITHUB_OUTPUT
-
-      - name: Create Release
-        uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: "Updater Test ${{ github.ref_name }}"
-          body: "New version of Updater Test."
-          draft: false
+          tagName: v__VERSION__
+          releaseName: 'Updater Test v__VERSION__'
+          releaseBody: 'New version of Updater Test.'
+          releaseDraft: false
           prerelease: false
-          files: |
-            ${{ steps.artifacts.outputs.exe-path }}
-            ${{ steps.artifacts.outputs.zip-path }}
-            update.json
+          args: '--target x86_64-pc-windows-msvc'
+
+      - name: Debug - List bundle contents
+        shell: pwsh
+        run: |
+          Write-Host "=== Bundle contents ==="
+          if (Test-Path "src-tauri/target/release/bundle") {
+              Get-ChildItem -Path "src-tauri/target/release/bundle" -Recurse | ForEach-Object {
+                  Write-Host $_.FullName
+              }
+          } else {
+              Write-Host "Bundle directory does not exist!"
+          }
+          
+          Write-Host "`n=== Target release contents ==="
+          if (Test-Path "src-tauri/target/release") {
+              Get-ChildItem -Path "src-tauri/target/release" -Recurse -Filter "*.exe" | ForEach-Object {
+                  Write-Host $_.FullName
+              }
+          }
