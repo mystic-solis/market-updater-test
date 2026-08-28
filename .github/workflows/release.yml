@@ -53,6 +53,53 @@ jobs:
           
           Write-Host "Found: $($exe.FullName)"
           "exe-path=$($exe.FullName)" >> $env:GITHUB_OUTPUT
+          "exe-name=$($exe.Name)" >> $env:GITHUB_OUTPUT
+
+      - name: Create update manifest
+        id: manifest
+        shell: pwsh
+        env:
+          TAURI_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = "${{ github.ref_name }}"
+          $version = $tag.TrimStart('v')
+          
+          # Create zip from exe
+          $exePath = "${{ steps.find.outputs.exe-path }}"
+          $zipName = "market-updater-test_${version}_x64-setup.zip"
+          $zipPath = "$env:TEMP\$zipName"
+          Compress-Archive -Path $exePath -DestinationPath $zipPath -Force
+          Write-Host "Created zip: $zipPath"
+          
+          # Write private key
+          $keyPath = "src-tauri/updater-keys/secretkey.txt"
+          New-Item -ItemType Directory -Force -Path "src-tauri/updater-keys"
+          [System.IO.File]::WriteAllText($keyPath, $env:TAURI_PRIVATE_KEY)
+          
+          # Sign the zip
+          npx tauri signer sign $zipPath --key $keyPath 2>&1
+          
+          # Read signature
+          $sig = Get-Content "$zipPath.sig" -Raw
+          
+          # Create update.json
+          $updateJson = @{
+              version = $version
+              platforms = @{
+                  "windows-x86_64" = @{
+                      signature = $sig.Trim()
+                      url = "https://github.com/${{ github.repository }}/releases/download/$tag/$zipName"
+                  }
+              }
+          } | ConvertTo-Json -Depth 10
+          
+          $updateJson | Out-File -Encoding utf8 "update.json"
+          Write-Host "Created update.json"
+          
+          # Copy files to workspace
+          Copy-Item $zipPath $zipName
+          "zip-name=$zipName" >> $env:GITHUB_OUTPUT
 
       - name: Create Release
         uses: softprops/action-gh-release@v2
@@ -64,3 +111,5 @@ jobs:
           prerelease: false
           files: |
             ${{ steps.find.outputs.exe-path }}
+            ${{ steps.manifest.outputs.zip-name }}
+            update.json
