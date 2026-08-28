@@ -78,7 +78,7 @@ jobs:
           [System.IO.File]::WriteAllText($keyPath, $env:TAURI_PRIVATE_KEY)
           
           # Sign the zip
-          npx tauri signer sign $zipPath --key $keyPath 2>&1
+          npx tauri signer sign $zipPath --private-key-path $keyPath --password "" 2>&1
           
           # Read signature
           $sig = Get-Content "$zipPath.sig" -Raw
