@@ -9,14 +9,7 @@ jobs:
   publish-tauri:
     permissions:
       contents: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: 'windows-latest'
-            args: '--target x86_64-pc-windows-msvc'
-
-    runs-on: ${{ matrix.platform }}
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -31,25 +24,92 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
 
-      - name: Install Dependencies (Windows)
-        if: matrix.platform == 'windows-latest'
-        run: |
-          npm install
+      - name: Install Dependencies
+        run: npm install
 
       - name: Build frontend
-        run: |
-          npm run build
+        run: npm run build
 
       - name: Build Tauri app
-        uses: tauri-apps/tauri-action@v0.5.16
+        run: npm run tauri build -- --target x86_64-pc-windows-msvc
+
+      - name: Prepare artifacts
+        id: artifacts
+        shell: pwsh
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
-          TAURI_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          
+          $tag = "${{ github.ref_name }}"
+          $version = $tag.TrimStart('v')
+          
+          # Find the setup exe
+          $exePath = "src-tauri/target/release/bundle/nsis/market-updater-test_${version}_x64-setup.exe"
+          
+          if (-not (Test-Path $exePath)) {
+              Write-Host "ERROR: Setup exe not found at $exePath"
+              exit 1
+          }
+          
+          Write-Host "Found: $exePath"
+          
+          # Create zip from exe
+          $zipPath = "src-tauri/target/release/bundle/nsis/market-updater-test_${version}_x64-setup.zip"
+          Compress-Archive -Path $exePath -DestinationPath $zipPath -Force
+          Write-Host "Created zip: $zipPath"
+          
+          # Sign the zip file
+          $keyPath = "src-tauri/updater-keys/secretkey.txt"
+          New-Item -ItemType Directory -Force -Path "src-tauri/updater-keys"
+          [System.IO.File]::WriteAllText($keyPath, $env:TAURI_PRIVATE_KEY)
+          
+          npx tauri signer sign $zipPath --key $keyPath 2>&1
+          
+          if ($LASTEXITCODE -ne 0) {
+              Write-Host "Signing failed!"
+              exit 1
+          }
+          
+          Write-Host "Signed successfully!"
+          
+          # Read signature from .sig file
+          $sigFilePath = "$zipPath.sig"
+          if (Test-Path $sigFilePath) {
+              $sigContent = Get-Content $sigFilePath -Raw
+              Write-Host "Signature content: $sigContent"
+          } else {
+              Write-Host "No .sig file found!"
+          }
+          
+          # Create update.json
+          $updateJson = @{
+              version = $version
+              platforms = @{
+                  "windows-x86_64" = @{
+                      signature = $sigContent.Trim()
+                      url = "https://github.com/${{ github.repository }}/releases/download/$tag/market-updater-test_${version}_x64-setup.zip"
+                  }
+              }
+          } | ConvertTo-Json -Depth 10
+          
+          $updateJson | Out-File -Encoding utf8 "update.json"
+          Write-Host "update.json content:"
+          Get-Content "update.json"
+          
+          # Set outputs
+          "exe-path=$exePath" >> $env:GITHUB_OUTPUT
+          "zip-path=$zipPath" >> $env:GITHUB_OUTPUT
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
         with:
-          tagName: v__VERSION__
-          releaseName: 'Updater Test v__VERSION__'
-          releaseBody: 'New version of Updater Test.'
-          releaseDraft: false
+          tag_name: ${{ github.ref_name }}
+          name: "Updater Test ${{ github.ref_name }}"
+          body: "New version of Updater Test."
+          draft: false
           prerelease: false
-          args: ${{ matrix.args }}
+          files: |
+            ${{ steps.artifacts.outputs.exe-path }}
+            ${{ steps.artifacts.outputs.zip-path }}
+            update.json
